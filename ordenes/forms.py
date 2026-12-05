@@ -24,6 +24,7 @@ COMPLETADA_OPERATIONAL_PROCESS_RULES = (
 )
 
 from .models import DetalleEmpaqueOrden, Orden
+from seguridad.helpers import permisos_campos_usuario
 
 PARENT_ORDER_COMPLETED_MESSAGE = "No es posible crear o editar esta tarea porque la Orden de Producción vinculada ya se encuentra en estado Completada."
 
@@ -448,26 +449,29 @@ class OrdenForm(forms.ModelForm):
         # Debe ejecutarse al final porque la configuración visual anterior
         # normaliza los widgets. ``field.disabled`` también impide alterar el
         # valor mediante un POST manipulado desde el navegador.
-        if user is not None and getattr(self.instance, "pk", None) and not getattr(user, "is_superuser", False):
-            from seguridad.models import PermisoCampo
-
-            rol_id = getattr(getattr(user, "profile", None), "rol_id", None)
-            if rol_id:
-                permisos = PermisoCampo.objects.filter(rol_id=rol_id, modelo="Orden")
-                for permiso in permisos:
-                    field = self.fields.get(permiso.campo)
-                    if field is None or permiso.puede_editar:
-                        continue
+        if user is not None and getattr(self.instance, "pk", None):
+            permisos = permisos_campos_usuario(user, "Orden")
+            for campo, permiso in permisos.items():
+                field = self.fields.get(campo)
+                if field is None:
+                    continue
+                if not permiso["puede_ver"]:
+                    field.widget = forms.HiddenInput()
+                    field.required = False
                     field.disabled = True
-                    field.widget.attrs.update({
-                        "disabled": "disabled",
-                        "aria-readonly": "true",
-                    })
-                    clases = field.widget.attrs.get("class", "").split()
-                    for clase in ("bg-gray-100", "text-gray-500", "cursor-not-allowed", "opacity-90"):
-                        if clase not in clases:
-                            clases.append(clase)
-                    field.widget.attrs["class"] = " ".join(clases)
+                    continue
+                if permiso["puede_editar"]:
+                    continue
+                field.disabled = True
+                field.widget.attrs.update({
+                    "disabled": "disabled",
+                    "aria-readonly": "true",
+                })
+                clases = field.widget.attrs.get("class", "").split()
+                for clase in ("bg-gray-100", "text-gray-500", "cursor-not-allowed", "opacity-90"):
+                    if clase not in clases:
+                        clases.append(clase)
+                field.widget.attrs["class"] = " ".join(clases)
 
     def clean_orden(self):
         raw = self.cleaned_data.get("orden") or ""

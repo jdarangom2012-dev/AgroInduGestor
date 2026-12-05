@@ -153,6 +153,31 @@ def puede_editar_campo(user, modelo: str, campo: str) -> bool:
     ).exists()
 
 
+def permisos_campos_usuario(user, modelo: str) -> dict[str, dict[str, bool]]:
+    """Permisos explícitos por campo de los grupos configurados en Jazzmin.
+
+    Los campos sin registro no aparecen en el resultado y conservan el
+    comportamiento funcional definido por su formulario.
+    """
+    if getattr(user, 'is_superuser', False) or not _usuario_autenticado(user):
+        return {}
+
+    roles = _get_roles_usuario(user)
+    if not roles:
+        return {}
+
+    resultado = {}
+    permisos = PermisoCampo.objects.filter(rol__in=roles, modelo=modelo).values(
+        'campo', 'puede_ver', 'puede_editar'
+    )
+    for permiso in permisos:
+        campo = permiso['campo']
+        acumulado = resultado.setdefault(campo, {'puede_ver': False, 'puede_editar': False})
+        acumulado['puede_ver'] = acumulado['puede_ver'] or bool(permiso['puede_ver'])
+        acumulado['puede_editar'] = acumulado['puede_editar'] or bool(permiso['puede_editar'])
+    return resultado
+
+
 def _usuario_autenticado(user) -> bool:
     return bool(user) and not isinstance(user, AnonymousUser) and bool(getattr(user, 'is_authenticated', False))
 
@@ -184,27 +209,22 @@ def _get_rol_usuario(user):
 
 
 def _get_roles_usuario(user):
-    """Retorna roles del perfil y grupos Django/Jazzmin con nombre equivalente.
+    """Retorna los roles equivalentes a los grupos Django/Jazzmin del usuario.
 
     Django combina permisos de todos los grupos del usuario. Los permisos por
-    campo siguen la misma regla para evitar que un grupo visible en Jazzmin sea
-    ignorado cuando el perfil interno está ausente o desactualizado.
+    campo siguen la misma regla y no dependen del perfil interno, que puede
+    estar ausente o desactualizado.
     """
-    roles = []
-    try:
-        roles.append(_get_rol_usuario(user))
-    except (PerfilUsuario.DoesNotExist, AttributeError, TypeError, ValueError):
-        pass
-
     nombres_grupos = {
         normalizar(nombre)
         for nombre in user.groups.values_list('name', flat=True)
         if normalizar(nombre)
     }
-    if nombres_grupos:
-        for rol in Rol.objects.all():
-            if normalizar(rol.nombre) in nombres_grupos:
-                roles.append(rol)
+    if not nombres_grupos:
+        return []
 
-    # Conserva el orden y elimina duplicados cuando perfil y grupo coinciden.
-    return list({rol.pk: rol for rol in roles if rol is not None}.values())
+    return [
+        rol
+        for rol in Rol.objects.all()
+        if normalizar(rol.nombre) in nombres_grupos
+    ]

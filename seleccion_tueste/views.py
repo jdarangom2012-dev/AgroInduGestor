@@ -10,14 +10,12 @@ from django.utils import timezone
 from .models import SeleccionTueste
 from ordenes.forms import enforce_parent_order_not_completed
 from ordenes.models import Orden
-from seguridad.helpers import puede_editar_campo
-from seguridad.models import PermisoCampo
+from seguridad.helpers import permisos_campos_usuario
 from estado_tareas.models import EstadoTarea
 from clientes.models import Cliente
 
 
 MODELO_PERMISO_SELECCION_TUESTE = 'SeleccionTueste'
-CAMPO_PESO_GRUPO_TOSTADOR = {'peso_grupo1', 'peso_grupo2', 'peso_grupo3'}
 
 
 class OrdenChoiceField(forms.ModelChoiceField):
@@ -169,46 +167,25 @@ def orden_seleccion_tueste_defaults(request):
     return JsonResponse(_build_orden_seleccion_tueste_defaults(orden))
 
 
-def obtener_rol_usuario(user):
-    perfil = getattr(user, 'perfilusuario', None) or getattr(user, 'profile', None)
-    rol = getattr(perfil, 'rol', None)
-    if rol is not None:
-        return rol
-    return None
+def tiene_configuracion_campos_seleccion_tueste(user) -> bool:
+    return bool(permisos_campos_usuario(user, MODELO_PERMISO_SELECCION_TUESTE))
 
 
-def es_tostador(user) -> bool:
-    rol = obtener_rol_usuario(user)
-    nombre = getattr(rol, 'nombre', '')
-    return str(nombre).strip().lower() == 'tostador'
-
-
-def campos_editables_tostador(user):
-    rol = obtener_rol_usuario(user)
-    if rol is None:
-        return set()
-
-    configurados = set(
-        PermisoCampo.objects.filter(rol=rol, modelo=MODELO_PERMISO_SELECCION_TUESTE, campo__in=CAMPO_PESO_GRUPO_TOSTADOR)
-        .values_list('campo', flat=True)
-        .distinct()
-    )
-
-    editables = set()
-    for campo in CAMPO_PESO_GRUPO_TOSTADOR:
-        if campo not in configurados or puede_editar_campo(user, MODELO_PERMISO_SELECCION_TUESTE, campo):
-            editables.add(campo)
-
-    return editables
-
-
-def aplicar_restricciones_form_tostador(form):
+def aplicar_permisos_campos_seleccion_tueste(form):
     user = getattr(form, '_request_user', None)
-    campos_editables = campos_editables_tostador(user) if user is not None else set()
+    permisos = permisos_campos_usuario(user, MODELO_PERMISO_SELECCION_TUESTE) if user is not None else {}
 
     for field_name, field in form.fields.items():
         css = field.widget.attrs.get('class', '')
-        if field_name in campos_editables:
+        permiso = permisos.get(field_name)
+        if not permiso:
+            continue
+        if not permiso['puede_ver']:
+            field.widget = forms.HiddenInput()
+            field.required = False
+            field.disabled = True
+            continue
+        if permiso['puede_editar']:
             field.disabled = False
             field.widget.attrs.pop('disabled', None)
             field.widget.attrs.pop('readonly', None)
@@ -221,25 +198,27 @@ def aplicar_restricciones_form_tostador(form):
         field.widget.attrs['class'] = f"{css} bg-gray-100 text-gray-500 cursor-not-allowed opacity-90".strip()
 
 
-def proteger_campos_tostador(obj, original):
-    campos_editables = campos_editables_tostador(getattr(obj, '_request_user', None))
-    for campo in SeleccionTuesteForm.Meta.fields:
-        if campo in campos_editables:
+def proteger_campos_seleccion_tueste(obj, original):
+    permisos = permisos_campos_usuario(getattr(obj, '_request_user', None), MODELO_PERMISO_SELECCION_TUESTE)
+    original_db = SeleccionTueste.objects.get(pk=original.pk)
+    for campo, permiso in permisos.items():
+        if permiso['puede_ver'] and permiso['puede_editar']:
             continue
-        setattr(obj, campo, getattr(original, campo))
+        if hasattr(obj, campo):
+            setattr(obj, campo, getattr(original_db, campo))
 
 
 def construir_contexto_seleccion_tueste(request, obj, form=None):
-    user_is_tostador = es_tostador(request.user)
+    user_has_field_permissions = tiene_configuracion_campos_seleccion_tueste(request.user)
     form = form or SeleccionTuesteForm(instance=obj)
     form._request_user = request.user
-    if user_is_tostador:
-        aplicar_restricciones_form_tostador(form)
+    if user_has_field_permissions:
+        aplicar_permisos_campos_seleccion_tueste(form)
 
     return {
         'form': form,
         'obj': obj,
-        'user_is_tostador': user_is_tostador,
+        'user_has_field_permissions': user_has_field_permissions,
     }
 
 
@@ -330,20 +309,20 @@ def add_orden_seleccion_tueste(request):
 @permiso_accion_requerido('seleccion_tueste.change_selecciontueste', 'editar_orden_seleccion_tueste')
 def edit_orden_seleccion_tueste(request, pk):
     obj = get_object_or_404(SeleccionTueste, pk=pk)
-    user_is_tostador = es_tostador(request.user)
+    user_has_field_permissions = tiene_configuracion_campos_seleccion_tueste(request.user)
 
     if request.method == 'POST':
         form = SeleccionTuesteForm(request.POST, instance=obj)
         form._request_user = request.user
-        if user_is_tostador:
-            aplicar_restricciones_form_tostador(form)
+        if user_has_field_permissions:
+            aplicar_permisos_campos_seleccion_tueste(form)
         if form.is_valid():
             if not enforce_parent_order_not_completed(form):
                 return render_editar_seleccion_tueste(request, obj, form=form)
             inst = form.save(commit=False)
             inst._request_user = request.user
-            if user_is_tostador:
-                proteger_campos_tostador(inst, obj)
+            if user_has_field_permissions:
+                proteger_campos_seleccion_tueste(inst, obj)
             inst.updated_at = timezone.now()
             inst.save()
             if request.headers.get('X-Fragment'):
@@ -352,8 +331,8 @@ def edit_orden_seleccion_tueste(request, pk):
     else:
         form = SeleccionTuesteForm(instance=obj)
         form._request_user = request.user
-        if user_is_tostador:
-            aplicar_restricciones_form_tostador(form)
+        if user_has_field_permissions:
+            aplicar_permisos_campos_seleccion_tueste(form)
     if request.GET.get('fragment') == '1' or request.headers.get('X-Fragment'):
         return render_editar_seleccion_tueste(request, obj, form=form)
     return render(request, 'seleccion_tueste/listar_OrdenesSeleccionTueste.html', {})

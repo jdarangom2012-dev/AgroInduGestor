@@ -14,8 +14,7 @@ from estado_ordenes.models import EstadoOrden
 from ordenes.forms import enforce_parent_order_not_completed
 from ordenes.models import Orden
 from seguridad.decorators import permiso_accion_requerido
-from seguridad.helpers import puede_editar_campo, tiene_permiso_accion
-from seguridad.models import PermisoCampo
+from seguridad.helpers import permisos_campos_usuario, tiene_permiso_accion
 from estado_tareas.models import EstadoTarea
 from nivel_tueste.models import NivelTueste
 from inventario_cafe.models import InventarioCafe
@@ -26,46 +25,24 @@ COMPLETADA_PESOS_ERROR = 'No es posible completar la Orden de Tueste porque el P
 KILOS_VERDES_BATCHES_REQUERIDOS_ERROR = 'Todos los batches deben tener un valor de Kilos Verdes mayor a cero para crear la Orden de Tueste.'
 
 
-def obtener_rol_usuario(user):
-    perfil = getattr(user, 'perfilusuario', None) or getattr(user, 'profile', None)
-    rol = getattr(perfil, 'rol', None)
-    if rol is not None:
-        return rol
-    return None
+def tiene_configuracion_campos_tueste(user) -> bool:
+    return bool(permisos_campos_usuario(user, 'Tueste'))
 
 
-def es_tostador(user) -> bool:
-    rol = obtener_rol_usuario(user)
-    nombre = getattr(rol, 'nombre', '')
-    return str(nombre).strip().lower() == 'tostador'
-
-
-def campos_editables_tostador(user):
-    campos_base = {'peso_cafe_vede_total', 'peso_cafe_tostado_total'}
-    rol = obtener_rol_usuario(user)
-    if rol is None:
-        return set()
-
-    configurados = set(
-        PermisoCampo.objects.filter(rol=rol, modelo='Tueste', campo__in=campos_base)
-        .values_list('campo', flat=True)
-        .distinct()
-    )
-
-    editables = set()
-    for campo in campos_base:
-        if campo not in configurados or puede_editar_campo(user, 'Tueste', campo):
-            editables.add(campo)
-
-    return editables
-
-
-def aplicar_restricciones_form_tostador(form):
+def aplicar_permisos_campos_tueste(form):
     user = getattr(form, '_request_user', None)
-    campos_editables = campos_editables_tostador(user) if user is not None else set()
+    permisos = permisos_campos_usuario(user, 'Tueste') if user is not None else {}
 
     for field_name, field in form.fields.items():
-        if field_name in campos_editables:
+        permiso = permisos.get(field_name)
+        if not permiso:
+            continue
+        if not permiso['puede_ver']:
+            field.widget = forms.HiddenInput()
+            field.required = False
+            field.disabled = True
+            continue
+        if permiso['puede_editar']:
             field.disabled = False
             field.widget.attrs.pop('disabled', None)
             field.widget.attrs.pop('readonly', None)
@@ -73,37 +50,22 @@ def aplicar_restricciones_form_tostador(form):
             field.widget.attrs['class'] = f"{css} ring-1 ring-brand-primary/30".strip()
             continue
 
-        if getattr(field.widget, 'input_type', '') in {'select', 'selectmultiple', 'checkbox', 'radio', 'file'}:
-            field.disabled = True
-            field.widget.attrs['disabled'] = 'disabled'
-        else:
-            field.widget.attrs['readonly'] = 'readonly'
+        field.disabled = True
+        field.widget.attrs['disabled'] = 'disabled'
 
         css = field.widget.attrs.get('class', '')
         field.widget.attrs['class'] = f"{css} bg-gray-100 text-gray-500 cursor-not-allowed".strip()
         field.widget.attrs['aria-readonly'] = 'true'
 
 
-def proteger_campos_tostador(obj, original):
-    campos_editables = campos_editables_tostador(getattr(obj, '_request_user', None))
-    campos_protegidos = [
-        'orden',
-        'inventario_cafe_ref',
-        'estado_tareas',
-        'nivel_tueste',
-        'batche',
-        'peso_cafe_vede',
-        'peso_cafe_tostado',
-        'peso_cafe_vede_total',
-        'peso_cafe_tostado_total',
-        'notas',
-        'notas_op',
-    ]
-
-    for campo in campos_protegidos:
-        if campo in campos_editables:
+def proteger_campos_tueste(obj, original):
+    permisos = permisos_campos_usuario(getattr(obj, '_request_user', None), 'Tueste')
+    original_db = Tueste.objects.get(pk=original.pk)
+    for campo, permiso in permisos.items():
+        if permiso['puede_ver'] and permiso['puede_editar']:
             continue
-        setattr(obj, campo, getattr(original, campo))
+        if hasattr(obj, campo):
+            setattr(obj, campo, getattr(original_db, campo))
 
 
 def calcular_rendimiento_tueste(peso_verde_total, peso_tostado_total):
@@ -171,8 +133,8 @@ def respuesta_guardado_batch_en_modal_padre(request, tueste):
     detalle_batches = tueste.batches.select_related('estado_orden', 'nivel_tueste').all()
     form = TuesteForm(instance=tueste)
     form._request_user = request.user
-    if es_tostador(request.user):
-        aplicar_restricciones_form_tostador(form)
+    if tiene_configuracion_campos_tueste(request.user):
+        aplicar_permisos_campos_tueste(form)
 
     response = render(request, 'tueste/detail_OrdenesTueste.html', {
         'form': form,
@@ -203,20 +165,14 @@ def tiene_campos_editables(user, objeto) -> bool:
         'notas_op',
     ]
 
-    configurados = set(
-        PermisoCampo.objects.filter(modelo=modelo_perm, campo__in=campos_perm)
-        .values_list('campo', flat=True)
-        .distinct()
+    permisos = permisos_campos_usuario(user, modelo_perm)
+    if not permisos:
+        return True
+    return any(
+        permiso['puede_ver'] and permiso['puede_editar']
+        for campo, permiso in permisos.items()
+        if campo in campos_perm
     )
-
-    for campo in campos_perm:
-        # Compatibilidad histórica: si el campo no tiene configuración explícita, se considera editable.
-        if campo not in configurados:
-            return True
-        if puede_editar_campo(user, modelo_perm, campo):
-            return True
-
-    return False
 
 
 class OrdenChoiceField(forms.ModelChoiceField):
@@ -487,12 +443,14 @@ def add_orden_tueste(request):
 @permiso_accion_requerido('tueste.change_tueste', 'editar_orden_tueste')
 def edit_orden_tueste(request, pk):
     tueste = get_object_or_404(Tueste, pk=pk)
-    user_is_tostador = es_tostador(request.user)
+    user_has_field_permissions = tiene_configuracion_campos_tueste(request.user)
     detalle_batches = tueste.batches.select_related('estado_orden', 'nivel_tueste').all()
 
     if request.method == 'POST':
         form = TuesteForm(request.POST, instance=tueste)
         form._request_user = request.user
+        if user_has_field_permissions:
+            aplicar_permisos_campos_tueste(form)
         if form.is_valid():
             if not enforce_parent_order_not_completed(form):
                 if request.GET.get('fragment') == '1' or request.headers.get('X-Fragment'):
@@ -500,8 +458,8 @@ def edit_orden_tueste(request, pk):
                 return render(request, 'tueste/listar_OrdenesTueste.html', {})
             obj = form.save(commit=False)
             obj._request_user = request.user
-            if user_is_tostador:
-                proteger_campos_tostador(obj, tueste)
+            if user_has_field_permissions:
+                proteger_campos_tueste(obj, tueste)
             obj.rendimiento = calcular_rendimiento_tueste(
                 obj.peso_cafe_vede_total,
                 obj.peso_cafe_tostado_total,
@@ -517,8 +475,8 @@ def edit_orden_tueste(request, pk):
                     if estado_completada is not None:
                         obj.estado_tareas = estado_completada
             if form.errors:
-                if user_is_tostador:
-                    aplicar_restricciones_form_tostador(form)
+                if user_has_field_permissions:
+                    aplicar_permisos_campos_tueste(form)
                 if request.GET.get('fragment') == '1' or request.headers.get('X-Fragment'):
                     return render(request, 'tueste/detail_OrdenesTueste.html', {'form': form, 'tueste': tueste, 'detalle_batches': detalle_batches})
                 return render(request, 'tueste/listar_OrdenesTueste.html', {})
@@ -531,8 +489,8 @@ def edit_orden_tueste(request, pk):
         form = TuesteForm(instance=tueste)
         form._request_user = request.user
 
-    if user_is_tostador:
-        aplicar_restricciones_form_tostador(form)
+    if user_has_field_permissions:
+        aplicar_permisos_campos_tueste(form)
 
     if request.GET.get('fragment') == '1' or request.headers.get('X-Fragment'):
         return render(request, 'tueste/detail_OrdenesTueste.html', {'form': form, 'tueste': tueste, 'detalle_batches': detalle_batches})

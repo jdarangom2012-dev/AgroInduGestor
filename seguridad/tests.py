@@ -1,8 +1,10 @@
 from unittest.mock import Mock, patch
 
-from django.test import SimpleTestCase
+from django.contrib.auth.models import Group, User
+from django.test import SimpleTestCase, TestCase
 
-from .helpers import tiene_permiso_accion, tiene_permiso_grupo
+from .helpers import permisos_campos_usuario, tiene_permiso_accion, tiene_permiso_grupo
+from .models import PerfilUsuario, PermisoCampo, Rol
 
 
 class PermisoAccionTests(SimpleTestCase):
@@ -69,3 +71,40 @@ class PermisoGrupoTests(SimpleTestCase):
             'ordenes_seleccion_verde.delete_ordenseleccionverde',
         ))
         user.has_perm.assert_not_called()
+
+
+class PermisoCampoJazzminTests(TestCase):
+    def setUp(self):
+        self.rol_empacador = Rol.objects.create(nombre='Empacador')
+        self.rol_trillador = Rol.objects.create(nombre='Trillador')
+        self.grupo_empacador = Group.objects.create(name='Empacador')
+        PermisoCampo.objects.create(
+            rol=self.rol_empacador,
+            modelo='Empaque',
+            campo='notas',
+            puede_ver=True,
+            puede_editar=True,
+        )
+
+    def test_usa_grupo_jazzmin_aunque_no_exista_perfil_interno(self):
+        user = User.objects.create_user(username='empacador_sin_perfil')
+        user.groups.add(self.grupo_empacador)
+
+        permisos = permisos_campos_usuario(user, 'Empaque')
+
+        self.assertTrue(permisos['notas']['puede_editar'])
+
+    def test_perfil_interno_no_otorga_permisos_sin_grupo_jazzmin(self):
+        user = User.objects.create_user(username='perfil_sin_grupo')
+        PerfilUsuario.objects.create(user=user, rol=self.rol_empacador)
+
+        self.assertEqual(permisos_campos_usuario(user, 'Empaque'), {})
+
+    def test_grupo_jazzmin_prevalece_sobre_perfil_interno_distinto(self):
+        user = User.objects.create_user(username='grupo_con_perfil_distinto')
+        user.groups.add(self.grupo_empacador)
+        PerfilUsuario.objects.create(user=user, rol=self.rol_trillador)
+
+        permisos = permisos_campos_usuario(user, 'Empaque')
+
+        self.assertTrue(permisos['notas']['puede_editar'])

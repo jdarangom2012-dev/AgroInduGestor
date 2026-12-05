@@ -1,5 +1,6 @@
 import logging
 
+from django import forms
 from django.shortcuts import render, get_object_or_404, redirect
 from django.views.decorators.http import require_http_methods
 from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
@@ -7,7 +8,7 @@ from django.db.models import Q
 from django.db import transaction
 from django.db import connection
 from seguridad.decorators import permiso_accion_requerido
-from seguridad.helpers import normalizar, puede_editar_campo
+from seguridad.helpers import permisos_campos_usuario
 
 from ordenes.forms import enforce_parent_order_not_completed
 from ordenes.models import Orden
@@ -17,55 +18,30 @@ from .models import Empaque
 logger = logging.getLogger(__name__)
 
 
-EMPAQUE_ROLES_RESTRINGIDOS = {'tostador', 'empacador'}
-EMPAQUE_ROLES_ACCESO_TOTAL = {'administrador', 'admin', 'coordinador'}
 EMPAQUE_MODELO_PERMISOS = 'Empaque'
 
 
-def obtener_roles_usuario(user):
-    if not user or not getattr(user, 'is_authenticated', False):
-        return set()
-
-    roles = set()
-
-    if getattr(user, 'is_superuser', False):
-        roles.add('administrador')
-
-    perfil = getattr(user, 'perfilusuario', None) or getattr(user, 'profile', None)
-    rol = getattr(perfil, 'rol', None)
-    nombre_rol = normalizar(getattr(rol, 'nombre', ''))
-    if nombre_rol:
-        roles.add(nombre_rol)
-
-    try:
-        roles.update(normalizar(nombre) for nombre in user.groups.values_list('name', flat=True))
-    except Exception:
-        pass
-
-    return {rol for rol in roles if rol}
-
-
 def usuario_con_restriccion_empaque(user) -> bool:
-    roles = obtener_roles_usuario(user)
-    if roles & EMPAQUE_ROLES_ACCESO_TOTAL:
-        return False
-    return bool(roles & EMPAQUE_ROLES_RESTRINGIDOS)
-
-
-def campo_empaque_editable(user, campo):
-    return puede_editar_campo(user, EMPAQUE_MODELO_PERMISOS, campo)
+    return bool(permisos_campos_usuario(user, EMPAQUE_MODELO_PERMISOS))
 
 
 def aplicar_restricciones_form_empaque(form):
     user = getattr(form, '_request_user', None)
-    if not usuario_con_restriccion_empaque(user):
+    permisos = permisos_campos_usuario(user, EMPAQUE_MODELO_PERMISOS)
+    if not permisos:
         return
 
     for field_name, field in form.fields.items():
-        if field_name not in EmpaqueForm.Meta.fields:
+        permiso = permisos.get(field_name)
+        if not permiso:
             continue
         css = field.widget.attrs.get('class', '')
-        if campo_empaque_editable(user, field_name):
+        if not permiso['puede_ver']:
+            field.widget = forms.HiddenInput()
+            field.required = False
+            field.disabled = True
+            continue
+        if permiso['puede_editar']:
             field.disabled = False
             field.widget.attrs.pop('disabled', None)
             field.widget.attrs.pop('readonly', None)
@@ -80,16 +56,18 @@ def aplicar_restricciones_form_empaque(form):
 
 
 def proteger_campos_empaque_restringidos(obj, original, user):
-    if not usuario_con_restriccion_empaque(user):
+    permisos = permisos_campos_usuario(user, EMPAQUE_MODELO_PERMISOS)
+    if not permisos:
         return
 
     # El ModelForm modifica su instancia durante is_valid(). Consultamos otra
     # vez el registro para proteger también el guardado en el servidor.
     original_db = Empaque.objects.get(pk=original.pk)
-    for campo in EmpaqueForm.Meta.fields:
-        if campo_empaque_editable(user, campo):
+    for campo, permiso in permisos.items():
+        if permiso['puede_ver'] and permiso['puede_editar']:
             continue
-        setattr(obj, campo, getattr(original_db, campo))
+        if hasattr(obj, campo):
+            setattr(obj, campo, getattr(original_db, campo))
 
 
 def valor_entero_seguro(valor):

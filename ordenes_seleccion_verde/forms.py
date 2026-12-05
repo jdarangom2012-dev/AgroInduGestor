@@ -5,7 +5,7 @@ from clientes.models import Cliente
 from estado_tareas.models import EstadoTarea
 from ordenes.forms import enforce_parent_order_not_completed
 from ordenes.models import Orden
-from seguridad.helpers import puede_editar_campo, puede_ver_campo
+from seguridad.helpers import permisos_campos_usuario
 from zaranda_grupo.models import ZarandaGrupo
 
 from .models import OrdenSeleccionVerde
@@ -221,17 +221,7 @@ class OrdenSeleccionVerdeForm(forms.ModelForm):
         if getattr(user, 'is_superuser', False):
             return
 
-        # Mantener compatibilidad: soportar user.profile (proyecto) y user.perfilusuario (si existiera)
-        perfil = getattr(user, 'perfilusuario', None) or getattr(user, 'profile', None)
-        rol = getattr(perfil, 'rol', None)
-        if not rol:
-            return
-
-        # Permisos por campo
-        from seguridad.models import PermisoCampo
-
-        permisos = PermisoCampo.objects.filter(rol=rol, modelo='OrdenSeleccionVerde')
-        permisos_dict = {p.campo: p for p in permisos}
+        permisos_dict = permisos_campos_usuario(user, 'OrdenSeleccionVerde')
         self._permisos_campo = permisos_dict
 
         for field_name, field in self.fields.items():
@@ -240,13 +230,14 @@ class OrdenSeleccionVerdeForm(forms.ModelForm):
                 continue
 
             # Si NO puede ver → ocultar
-            if not permiso.puede_ver:
+            if not permiso['puede_ver']:
                 field.widget = forms.HiddenInput()
                 field.required = False
+                field.disabled = True
                 continue
 
             # Si NO puede editar → deshabilitar (readonly no bloquea selects/checkboxes)
-            if not permiso.puede_editar:
+            if not permiso['puede_editar']:
                 field.disabled = True
                 field.widget.attrs['readonly'] = True
 
@@ -267,7 +258,7 @@ class OrdenSeleccionVerdeForm(forms.ModelForm):
                 return
 
             for field_name, permiso in permisos_dict.items():
-                if getattr(permiso, 'puede_ver', True) and getattr(permiso, 'puede_editar', True):
+                if permiso['puede_ver'] and permiso['puede_editar']:
                     continue
                 if field_name not in cleaned_data:
                     continue

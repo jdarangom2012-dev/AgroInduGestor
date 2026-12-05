@@ -9,9 +9,9 @@
       {% if form.non_field_errors %}
         <div class="text-xs text-red-600 bg-red-50 border border-red-300 px-3 py-2 rounded">{{ form.non_field_errors }}</div>
       {% endif %}
-      {% if user_is_tostador %}
+      {% if user_has_field_permissions %}
         <div class="text-xs text-amber-800 bg-amber-50 border border-amber-300 px-3 py-2 rounded">
-          Solo puedes editar los campos Peso de Grupo 1, Peso de Grupo 2 y Peso de Grupo 3. El resto de campos se muestran bloqueados.
+          Los campos editables se habilitan según los permisos asignados a tu rol en Administración.
         </div>
       {% endif %}
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">

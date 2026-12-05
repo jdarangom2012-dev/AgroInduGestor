@@ -11,8 +11,7 @@ from ordenes.models import Orden
 from ordenes.forms import enforce_parent_order_not_completed
 from estado_tareas.models import EstadoTarea
 from clientes.models import Cliente
-from seguridad.helpers import puede_editar_campo
-from seguridad.models import PermisoCampo
+from seguridad.helpers import permisos_campos_usuario
 
 COMPLETADA_PESOS_ERROR = 'No es posible completar la Orden de Trilla. Los campos Peso Café Neto y Peso Café Verde deben ser mayores a cero.'
 
@@ -275,19 +274,16 @@ def edit_orden_trilla(request, pk):
         'rendimiento',
         'notas',
     ]
-    configurados = set(
-        PermisoCampo.objects.filter(modelo=modelo_perm, campo__in=campos_perm)
-        .values_list('campo', flat=True)
-        .distinct()
-    )
+    permisos_campos = permisos_campos_usuario(request.user, modelo_perm)
 
     def _can_edit(campo: str) -> bool:
         # Compatibilidad: si no hay configuración para el campo, mantener el comportamiento histórico (editable).
         if getattr(request.user, 'is_superuser', False):
             return True
-        if campo not in configurados:
+        permiso = permisos_campos.get(campo)
+        if not permiso:
             return True
-        return bool(puede_editar_campo(request.user, modelo_perm, campo))
+        return bool(permiso['puede_ver'] and permiso['puede_editar'])
 
     can_edit = {c: _can_edit(c) for c in campos_perm}
 
