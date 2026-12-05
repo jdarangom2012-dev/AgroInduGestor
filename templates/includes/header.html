@@ -1,6 +1,6 @@
 {% load static %}
-<header class="bg-brand-dark text-white px-4 py-3 flex items-center justify-between shadow dark:bg-black/70">
-  <div class="flex items-center gap-4">
+<header class="bg-brand-dark text-white px-4 py-3 flex items-center gap-4 shadow dark:bg-black/70">
+  <div class="flex items-center gap-4 shrink-0">
     <a href="/" class="flex items-center gap-2 font-semibold tracking-wide text-sm lg:text-base">
       <img src="{% static 'img/LogoAgroInduGestor.png' %}" alt="Logo AgroInduGestor" class="h-6 w-6 object-contain"/>
       <span>AgroInduGestor</span>
@@ -9,7 +9,18 @@
       <!-- Enlace Dashboard eliminado -->
     </nav>
   </div>
-  <div class="flex items-center gap-3 text-xs">
+  {% if user.is_authenticated %}
+    <div class="production-ticker hidden lg:flex flex-1 min-w-0" data-production-ticker data-url="{% url 'actividad_produccion' %}" aria-label="Actividad de producción">
+      <div class="production-ticker__viewport">
+        <div class="production-ticker__track" data-production-ticker-track>
+          <span class="production-ticker__empty">Consultando actividad de producción…</span>
+        </div>
+      </div>
+    </div>
+  {% else %}
+    <div class="flex-1"></div>
+  {% endif %}
+  <div class="flex items-center gap-3 text-xs shrink-0">
     {% if user.is_authenticated %}
       <a href="{% url 'manual_usuario' %}"
          class="px-3 py-1 rounded bg-white/10 hover:bg-white/20 text-white font-medium"

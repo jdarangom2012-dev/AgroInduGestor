@@ -4,7 +4,11 @@ from django.contrib.auth.models import Group, User
 from django.shortcuts import render, redirect
 from django import forms
 from django.views.decorators.http import require_http_methods
+from django.http import JsonResponse
+from django.views.decorators.cache import never_cache
 from django.contrib import messages
+
+from .production_ticker import obtener_actividad_produccion
 
 
 ROLE_NAMES = ["admin", "operador", "coordinador"]
@@ -115,3 +119,11 @@ def dashboard_view(request):
 def manual_usuario_view(request):
     """Manual funcional disponible para cualquier usuario autenticado."""
     return render(request, 'core/manual_usuario.html')
+
+
+@login_required
+@never_cache
+@require_http_methods(["GET"])
+def actividad_produccion_view(request):
+    """Actividad pendiente visible en la barra superior según permisos del usuario."""
+    return JsonResponse({'items': obtener_actividad_produccion(request.user)})

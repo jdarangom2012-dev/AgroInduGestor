@@ -18,7 +18,7 @@
 		}
 	}
 </script>
-<link rel="stylesheet" href="{% static 'css/mes.css' %}?v={{ STATIC_VERSION|default:'1' }}" />
+<link rel="stylesheet" href="{% static 'css/mes.css' %}?v={{ STATIC_VERSION|default:'1' }}-ticker1" />
 {% block head_css %}{% endblock %}
 {% block head_js %}{% endblock %}
 
@@ -30,3 +30,4 @@
 <script src="{% static 'js/analisis_sensorial.js' %}?v={{ STATIC_VERSION|default:'1' }}"></script>
 <script src="{% static 'js/app_tooltips.js' %}?v={{ STATIC_VERSION|default:'1' }}" defer></script>
 <script src="{% static 'js/table_action_alignment.js' %}?v={{ STATIC_VERSION|default:'1' }}" defer></script>
+<script src="{% static 'js/production_ticker.js' %}?v=1" defer></script>

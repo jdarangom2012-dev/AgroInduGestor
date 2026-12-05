@@ -120,6 +120,19 @@ textarea.textarea { width:100%; border:1px solid #c9c9c9; background:#fff; borde
 .field input[type="number"],
 input.input[type="number"],
 input[type="number"] { text-align:right; }
+
+/* Actividad de producción en la barra superior */
+.production-ticker { align-items:center; overflow:hidden; height:2rem; }
+.production-ticker__viewport { overflow:hidden; width:100%; mask-image:linear-gradient(to right,transparent,#000 5%,#000 95%,transparent); }
+.production-ticker__track { display:flex; align-items:center; width:max-content; animation:production-ticker-scroll var(--ticker-duration,45s) linear infinite; will-change:transform; }
+.production-ticker:hover .production-ticker__track { animation-play-state:paused; }
+.production-ticker__item { display:inline-flex; align-items:center; gap:.35rem; color:#f3f4f6; padding:0 1.2rem; white-space:nowrap; font-size:.75rem; border-right:1px solid rgba(255,255,255,.22); }
+.production-ticker__item:hover { color:var(--brand-primary); }
+.production-ticker__stage { color:var(--brand-primary); font-weight:700; }
+.production-ticker__state { color:#d1d5db; }
+.production-ticker__empty { color:#9ca3af; font-size:.75rem; padding:0 1rem; white-space:nowrap; }
+@keyframes production-ticker-scroll { from { transform:translateX(0); } to { transform:translateX(-50%); } }
+@media (prefers-reduced-motion:reduce) { .production-ticker__track { animation:none; } }
 .field input:focus,
 .field select:focus,
 .field-input:focus,
