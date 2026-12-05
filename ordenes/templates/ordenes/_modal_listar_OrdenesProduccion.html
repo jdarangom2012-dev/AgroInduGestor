@@ -2,8 +2,8 @@
 {% tiene_permiso_accion request.user 'ordenes.add_orden' 'crear_orden_produccion' as puede_crear %}
 {% tiene_permiso_accion request.user 'ordenes.change_orden' 'editar_orden_produccion' as puede_editar %}
 {% tiene_permiso_accion request.user 'ordenes.delete_orden' 'eliminar_orden_produccion' as puede_eliminar %}
-<div class="fixed inset-0 z-50 flex items-start justify-center bg-black/45 p-6 overflow-y-auto" data-modal-root data-role="ordenes-produccion-list" data-list-url="/ordenes-produccion/listar/">
-  <div class="palette-surface w-full max-w-5xl rounded-xl shadow-xl border border-brand-dark/30 fade-in relative">
+<div class="fixed inset-0 z-50 flex items-start justify-center bg-black/45 p-3 sm:p-6 overflow-y-auto" data-modal-root data-role="ordenes-produccion-list" data-list-url="/ordenes-produccion/listar/">
+  <div class="palette-surface w-full rounded-xl shadow-xl border border-brand-dark/30 fade-in relative" style="width: 95vw; max-width: 1800px;">
     <div class="modal-head flex items-center justify-between px-6 py-4 rounded-t-xl">
       <h2 class="text-lg font-semibold flex items-center gap-2 tracking-tight">🧾 Órdenes de Producción</h2>
       <button type="button" class="close transition text-sm" data-close-modal aria-label="Cerrar">✕</button>
@@ -78,7 +78,7 @@
               </td>
             </tr>
           {% empty %}
-            <tr><td colspan="7" class="text-center py-8 text-brand-dark/60 text-sm">No hay órdenes.</td></tr>
+            <tr><td colspan="15" class="text-center py-8 text-brand-dark/60 text-sm">No hay órdenes.</td></tr>
           {% endfor %}
           </tbody>
         </table>
