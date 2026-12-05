@@ -74,7 +74,7 @@ class OrdenTrillaForm(forms.ModelForm):
             'peso_cafe_bruto': forms.NumberInput(attrs={'class':'w-full input', 'step':'0.01'}),
             'peso_cafe_verde': forms.NumberInput(attrs={'class':'w-full input', 'step':'0.01'}),
             'rendimiento': forms.NumberInput(attrs={'class':'w-full input', 'step':'0.01', 'readonly': 'readonly'}),
-            'notas': forms.Textarea(attrs={'class':'w-full input', 'rows':'3', 'maxlength':'500'}),
+            'notas': forms.Textarea(attrs={'class':'w-full input text-black', 'rows':'3', 'maxlength':'500'}),
         }
 
     def __init__(self, *args, **kwargs):
