@@ -4,7 +4,7 @@ import unicodedata
 
 from django.contrib.auth.models import AnonymousUser
 
-from .models import PerfilUsuario, PermisoCampo, RolModulo, RolPermiso
+from .models import PerfilUsuario, PermisoCampo, Rol, RolModulo, RolPermiso
 
 
 def tiene_permiso(user, codigo: str) -> bool:
@@ -122,12 +122,16 @@ def puede_ver_campo(user, modelo: str, campo: str) -> bool:
     if not _usuario_autenticado(user):
         return False
 
-    try:
-        rol = _get_rol_usuario(user)
-        permiso = PermisoCampo.objects.get(rol=rol, modelo=modelo, campo=campo)
-        return bool(permiso.puede_ver)
-    except (PerfilUsuario.DoesNotExist, PermisoCampo.DoesNotExist, AttributeError, TypeError, ValueError):
+    roles = _get_roles_usuario(user)
+    if not roles:
         return False
+
+    return PermisoCampo.objects.filter(
+        rol__in=roles,
+        modelo=modelo,
+        campo=campo,
+        puede_ver=True,
+    ).exists()
 
 
 def puede_editar_campo(user, modelo: str, campo: str) -> bool:
@@ -137,12 +141,16 @@ def puede_editar_campo(user, modelo: str, campo: str) -> bool:
     if not _usuario_autenticado(user):
         return False
 
-    try:
-        rol = _get_rol_usuario(user)
-        permiso = PermisoCampo.objects.get(rol=rol, modelo=modelo, campo=campo)
-        return bool(permiso.puede_editar)
-    except (PerfilUsuario.DoesNotExist, PermisoCampo.DoesNotExist, AttributeError, TypeError, ValueError):
+    roles = _get_roles_usuario(user)
+    if not roles:
         return False
+
+    return PermisoCampo.objects.filter(
+        rol__in=roles,
+        modelo=modelo,
+        campo=campo,
+        puede_editar=True,
+    ).exists()
 
 
 def _usuario_autenticado(user) -> bool:
@@ -173,3 +181,30 @@ def _get_rol_usuario(user):
     if not perfil_db.rol_id:
         raise AttributeError('Usuario sin rol')
     return perfil_db.rol
+
+
+def _get_roles_usuario(user):
+    """Retorna roles del perfil y grupos Django/Jazzmin con nombre equivalente.
+
+    Django combina permisos de todos los grupos del usuario. Los permisos por
+    campo siguen la misma regla para evitar que un grupo visible en Jazzmin sea
+    ignorado cuando el perfil interno está ausente o desactualizado.
+    """
+    roles = []
+    try:
+        roles.append(_get_rol_usuario(user))
+    except (PerfilUsuario.DoesNotExist, AttributeError, TypeError, ValueError):
+        pass
+
+    nombres_grupos = {
+        normalizar(nombre)
+        for nombre in user.groups.values_list('name', flat=True)
+        if normalizar(nombre)
+    }
+    if nombres_grupos:
+        for rol in Rol.objects.all():
+            if normalizar(rol.nombre) in nombres_grupos:
+                roles.append(rol)
+
+    # Conserva el orden y elimina duplicados cuando perfil y grupo coinciden.
+    return list({rol.pk: rol for rol in roles if rol is not None}.values())
