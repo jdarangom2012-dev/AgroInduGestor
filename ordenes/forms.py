@@ -316,7 +316,10 @@ class OrdenForm(forms.ModelForm):
                     "data-dp-no-opener": "1",
                 }
             ),
-            "notas": forms.TextInput(attrs={"class": "w-full input"}),
+            "notas": forms.TextInput(attrs={
+                "class": "w-full input text-black",
+                "style": "color: #000000 !important; background-color: #ffffff;",
+            }),
             "prioridad": forms.NumberInput(attrs={"class": "w-full input"}),
         }
 
@@ -445,6 +448,22 @@ class OrdenForm(forms.ModelForm):
         for field_name in numeric_fields:
             if field_name in self.fields:
                 _append_widget_classes(self.fields[field_name], numeric_field_classes)
+
+        # Estos controles usan fondo blanco dentro del modal oscuro. Se fuerza
+        # el contraste en línea para que también funcione con campos disabled
+        # y con el CSS ya compilado en producción.
+        white_control_fields = numeric_fields + procesos_fields + confirmacion_fields
+        white_control_style = (
+            "color: #000000 !important; "
+            "-webkit-text-fill-color: #000000 !important; "
+            "background-color: #ffffff !important; "
+            "opacity: 1;"
+        )
+        for field_name in white_control_fields:
+            if field_name not in self.fields:
+                continue
+            self.fields[field_name].widget.attrs["style"] = white_control_style
+            _append_widget_classes(self.fields[field_name], "text-black bg-white")
 
         # Debe ejecutarse al final porque la configuración visual anterior
         # normaliza los widgets. ``field.disabled`` también impide alterar el

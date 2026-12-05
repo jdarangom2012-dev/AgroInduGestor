@@ -163,7 +163,8 @@
             <textarea
               name="notas"
               id="id_notas"
-              class="w-full h-24 max-h-40 overflow-y-auto resize-y border rounded input p-2 text-sm"
+              class="w-full h-24 max-h-40 overflow-y-auto resize-y border rounded input p-2 text-sm text-black"
+              style="color: #000000 !important; background-color: #ffffff;"
             >{{ form.notas.value|default_if_none:'' }}</textarea>
             {{ form.notas.errors }}
           </div>
