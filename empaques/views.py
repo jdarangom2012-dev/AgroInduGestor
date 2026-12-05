@@ -7,7 +7,7 @@ from django.db.models import Q
 from django.db import transaction
 from django.db import connection
 from seguridad.decorators import permiso_accion_requerido
-from seguridad.helpers import normalizar
+from seguridad.helpers import normalizar, puede_editar_campo
 
 from ordenes.forms import enforce_parent_order_not_completed
 from ordenes.models import Orden
@@ -17,9 +17,11 @@ from .models import Empaque
 logger = logging.getLogger(__name__)
 
 
-EMPAQUE_CAMPOS_OPERATIVOS = {'lleva_etiquetas', 'cant_etiquetas', 'emp_clientes', 'cant_empacada'}
 EMPAQUE_ROLES_RESTRINGIDOS = {'tostador', 'empacador'}
 EMPAQUE_ROLES_ACCESO_TOTAL = {'administrador', 'admin', 'coordinador'}
+EMPAQUE_MODELO_PERMISOS = 'Empaque'
+
+
 def obtener_roles_usuario(user):
     if not user or not getattr(user, 'is_authenticated', False):
         return set()
@@ -50,16 +52,24 @@ def usuario_con_restriccion_empaque(user) -> bool:
     return bool(roles & EMPAQUE_ROLES_RESTRINGIDOS)
 
 
+def campo_empaque_editable(user, campo):
+    return puede_editar_campo(user, EMPAQUE_MODELO_PERMISOS, campo)
+
+
 def aplicar_restricciones_form_empaque(form):
-    if not usuario_con_restriccion_empaque(getattr(form, '_request_user', None)):
+    user = getattr(form, '_request_user', None)
+    if not usuario_con_restriccion_empaque(user):
         return
 
     for field_name, field in form.fields.items():
+        if field_name not in EmpaqueForm.Meta.fields:
+            continue
         css = field.widget.attrs.get('class', '')
-        if field_name in EMPAQUE_CAMPOS_OPERATIVOS:
+        if campo_empaque_editable(user, field_name):
             field.disabled = False
             field.widget.attrs.pop('disabled', None)
             field.widget.attrs.pop('readonly', None)
+            field.widget.attrs.pop('aria-readonly', None)
             field.widget.attrs['class'] = f"{css} ring-1 ring-brand-primary/30".strip()
             continue
 
@@ -73,10 +83,13 @@ def proteger_campos_empaque_restringidos(obj, original, user):
     if not usuario_con_restriccion_empaque(user):
         return
 
+    # El ModelForm modifica su instancia durante is_valid(). Consultamos otra
+    # vez el registro para proteger también el guardado en el servidor.
+    original_db = Empaque.objects.get(pk=original.pk)
     for campo in EmpaqueForm.Meta.fields:
-        if campo in EMPAQUE_CAMPOS_OPERATIVOS:
+        if campo_empaque_editable(user, campo):
             continue
-        setattr(obj, campo, getattr(original, campo))
+        setattr(obj, campo, getattr(original_db, campo))
 
 
 def valor_entero_seguro(valor):
@@ -277,7 +290,6 @@ def edit_empaque(request, pk):
                             'detalle_formset': detalle_formset,
                             'empaque_recibido_rows': empaque_recibido_rows,
                             'user_has_empaque_restrictions': user_has_empaque_restrictions,
-                            'empaque_campos_operativos': sorted(EMPAQUE_CAMPOS_OPERATIVOS),
                             'orden_trabajo_empaque': orden_trabajo_empaque,
                         },
                     )
@@ -312,7 +324,6 @@ def edit_empaque(request, pk):
                 'detalle_formset': detalle_formset,
                 'empaque_recibido_rows': empaque_recibido_rows,
                 'user_has_empaque_restrictions': user_has_empaque_restrictions,
-                'empaque_campos_operativos': sorted(EMPAQUE_CAMPOS_OPERATIVOS),
                 'orden_trabajo_empaque': orden_trabajo_empaque,
             },
         )
