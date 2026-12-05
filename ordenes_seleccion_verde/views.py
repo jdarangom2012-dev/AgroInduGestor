@@ -74,7 +74,8 @@ def listar_ordenes_seleccion_verde(request):
         OrdenSeleccionVerde.objects
         .select_related('orden__cliente', 'estado_tareas')
         .only(
-            'id','orden','orden__orden','orden__cliente','estado_tareas',
+            'id','orden','orden__orden','orden__cliente',
+            'orden__cliente__nombre','orden__cliente__apellidos','estado_tareas',
             'zaranda','peso_aceptado','humedad','densidad',
         )
         .order_by('-fecha_ingreso','-id')

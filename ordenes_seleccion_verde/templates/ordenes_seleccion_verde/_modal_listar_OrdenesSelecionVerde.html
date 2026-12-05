@@ -31,6 +31,7 @@
             <tr>
               <th>ID</th>
               <th>Orden</th>
+              <th>Cliente</th>
               <th>Estado</th>
               <th>Zaranda</th>
               <th>Peso Aceptado</th>
@@ -45,6 +46,7 @@
               <tr class="row group">
                 <td class="td mono">{{ s.id }}</td>
                 <td class="td">{{ s.orden.orden|default:"-" }}</td>
+                <td class="td">{{ s.orden.cliente|default:'—' }}</td>
                 <td class="td">{{ s.estado_tareas|default:'—' }}</td>
                 <td class="td">{{ s.zaranda|yesno:'Sí,No' }}</td>
                 <td class="td">{{ s.peso_aceptado|default_if_none:'—' }}</td>
@@ -66,7 +68,7 @@
                 </td>
               </tr>
             {% empty %}
-              <tr><td colspan="9" class="text-center py-8 text-brand-dark/60 text-sm">No hay órdenes de selección verde.</td></tr>
+              <tr><td colspan="10" class="text-center py-8 text-brand-dark/60 text-sm">No hay órdenes de selección verde.</td></tr>
             {% endfor %}
           </tbody>
         </table>
