@@ -1,6 +1,6 @@
 from functools import wraps
 
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import ObjectDoesNotExist, PermissionDenied
 from django.http import JsonResponse
 from django.shortcuts import render, get_object_or_404, redirect
 from django.views.decorators.http import require_http_methods
@@ -100,6 +100,13 @@ def listar_ordenes_seleccion_verde(request):
         page_obj = paginator.page(1)
     except EmptyPage:
         page_obj = paginator.page(paginator.num_pages)
+
+    for seleccion in page_obj.object_list:
+        try:
+            cliente = seleccion.orden.cliente if seleccion.orden else None
+            seleccion.cliente_display = str(cliente).strip() if cliente else '—'
+        except ObjectDoesNotExist:
+            seleccion.cliente_display = '—'
 
     ctx = {
         'items': page_obj,

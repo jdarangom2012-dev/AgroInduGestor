@@ -46,7 +46,7 @@
               <tr class="row group">
                 <td class="td mono">{{ s.id }}</td>
                 <td class="td">{{ s.orden.orden|default:"-" }}</td>
-                <td class="td">{{ s.orden.cliente|default:'—' }}</td>
+                <td class="td">{{ s.cliente_display|default:'—' }}</td>
                 <td class="td">{{ s.estado_tareas|default:'—' }}</td>
                 <td class="td">{{ s.zaranda|yesno:'Sí,No' }}</td>
                 <td class="td">{{ s.peso_aceptado|default_if_none:'—' }}</td>
